@@ -2,6 +2,10 @@
 
 Automate escrow-backed freelance agreements with AI-powered work validation using USDC on Arc testnet. This sample application uses Next.js, Supabase, Circle Developer Controlled Wallets, and OpenAI to demonstrate an end-to-end escrow workflow — from contract creation and deposit, through AI-validated deliverable submission, to fund release or refund.
 
+<a href="https://studio.arc.io/app?prompt=Clone%20the%20GitHub%20repo%20https%3A%2F%2Fgithub.com%2Fcirclefin%2Farc-escrow%20and%20help%20me%20run%20it%20locally%2C%20then%20walk%20me%20through%20how%20it%20works.">
+  <img src="public/try-it-on-arc-studio.png" alt="Try it on Arc Studio" width="183" height="38">
+</a>
+
 <img width="830" height="467" alt="Escrow agreement dashboard" src="public/screenshot.png" />
 
 ## Table of Contents
