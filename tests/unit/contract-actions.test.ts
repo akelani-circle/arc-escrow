@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { queryBuilder } from "../helpers/supabase-mock";
+import { queryBuilder, queueTables } from "../helpers/supabase-mock";
 import {
   ALICE,
   BOB,
@@ -167,6 +167,23 @@ describe("POST /api/contracts/escrow/deposit/approve", () => {
     );
     expect(update.update).toHaveBeenCalledWith({ status: "PENDING" });
   });
+
+  it("does not approve twice when two requests race", async () => {
+    signedInAs(user, ALICE, fullAgreement());
+    adminUpdatesAgreement(admin, 0);
+    expect((await post(approve)).status).toBe(409);
+    expect(walletSdk.createContractExecutionTransaction).not.toHaveBeenCalled();
+  });
+
+  it("reopens the agreement when Circle does not accept the approval", async () => {
+    signedInAs(user, ALICE, fullAgreement());
+    const reopen = queryBuilder({ data: [{ id: "ag-1" }] });
+    queueTables(admin, { escrow_agreements: [queryBuilder({ data: [{ id: "ag-1" }] }), reopen] });
+    walletSdk.createContractExecutionTransaction.mockRejectedValue(new Error("rejected"));
+
+    expect((await post(approve)).status).toBe(500);
+    expect(reopen.update).toHaveBeenCalledWith({ status: "OPEN" });
+  });
 });
 
 describe("POST /api/contracts/escrow/deposit", () => {
@@ -184,19 +201,67 @@ describe("POST /api/contracts/escrow/deposit", () => {
     expect(walletSdk.createContractExecutionTransaction).not.toHaveBeenCalled();
   });
 
+  const approved = (recorded = queryBuilder({ data: { id: "tx-new" } })) => ({
+    transactions: [queryBuilder({ data: { id: "approval-1" } }), recorded],
+  });
+  const pending = () => fullAgreement({ status: "PENDING" });
+  const CLAIM = { status: "PENDING", deposit_approval_id: "approval-1" };
+  const RELEASE = { status: "PENDING", deposit_approval_id: null };
+
   it.each(["OPEN", "PENDING"])("lets the depositor pay from their wallet when %s", async (status) => {
-    signedInAs(user, ALICE, fullAgreement({ status }), recordedTransaction());
-    adminUpdatesAgreement(admin);
+    signedInAs(user, ALICE, fullAgreement({ status }), approved());
+    const claim = adminUpdatesAgreement(admin);
 
     const res = await post(deposit);
 
     expect(res.status).toBe(201);
+    expect(claim.update).toHaveBeenCalledWith(CLAIM);
     expect(walletSdk.createContractExecutionTransaction).toHaveBeenCalledWith(
       expect.objectContaining({
+        idempotencyKey: "approval-1",
         walletId: ALICE.circle_wallet_id,
         abiFunctionSignature: "pay(address,uint256,address)",
         abiParameters: [BOB.wallet_address, 100_000_000, ALICE.wallet_address],
       })
     );
+  });
+
+  it("does not pay before the approval is complete", async () => {
+    signedInAs(user, ALICE, pending(), { transactions: [queryBuilder({ data: null })] });
+    expect((await post(deposit)).status).toBe(409);
+    expect(walletSdk.createContractExecutionTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not pay when another request already claimed the approval", async () => {
+    signedInAs(user, ALICE, pending(), approved());
+    adminUpdatesAgreement(admin, 0);
+    expect((await post(deposit)).status).toBe(409);
+    expect(walletSdk.createContractExecutionTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not pay when the claim cannot be written", async () => {
+    signedInAs(user, ALICE, pending(), approved());
+    queueTables(admin, { escrow_agreements: [queryBuilder({ error: { message: "offline" } })] });
+    expect((await post(deposit)).status).toBe(500);
+    expect(walletSdk.createContractExecutionTransaction).not.toHaveBeenCalled();
+  });
+
+  it("releases the claim when Circle does not accept the deposit", async () => {
+    signedInAs(user, ALICE, pending(), approved());
+    const release = queryBuilder();
+    queueTables(admin, { escrow_agreements: [queryBuilder({ data: [{ id: "ag-1" }] }), release] });
+    walletSdk.createContractExecutionTransaction.mockRejectedValue(new Error("timeout"));
+
+    expect((await post(deposit)).status).toBe(500);
+    expect(release.update).toHaveBeenCalledWith(RELEASE);
+  });
+
+  it("keeps the claim when the deposit was sent but could not be recorded", async () => {
+    signedInAs(user, ALICE, pending(), approved(queryBuilder({ error: { message: "offline" } })));
+    // Only the claim is queued: a release would fail with an unexpected query.
+    adminUpdatesAgreement(admin);
+
+    expect((await post(deposit)).status).toBe(500);
+    expect(admin.from).toHaveBeenCalledTimes(1);
   });
 });

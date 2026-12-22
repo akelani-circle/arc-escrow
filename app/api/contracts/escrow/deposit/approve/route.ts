@@ -31,6 +31,8 @@ interface DepositRequest {
 }
 
 export async function POST(req: NextRequest) {
+  let claimedAgreementId: string | null = null;
+
   try {
     const supabase = await createSupabaseServerClient();
     const agreementService = createAgreementService(supabase);
@@ -68,6 +70,16 @@ export async function POST(req: NextRequest) {
     const parsedAmount = parseAmount(contractTransaction.terms.amounts?.[0].amount);
     const contractAmount = Number(convertUSDCToContractAmount(parsedAmount))
 
+    // Claim the agreement first, atomically: each approval leads to a deposit, so two
+    // quick clicks (or two tabs) must not create two.
+    if (!(await setAgreementStatus(contractTransaction.id, "PENDING", ["OPEN"]))) {
+      return NextResponse.json(
+        { error: "This deposit is already being approved" },
+        { status: 409 }
+      );
+    }
+    claimedAgreementId = contractTransaction.id;
+
     const circleApprovalResponse = await circleDeveloperSdk.createContractExecutionTransaction({
       abiFunctionSignature: "approve(address,uint256)",
       abiParameters: [contractAddress, contractAmount],
@@ -93,8 +105,6 @@ export async function POST(req: NextRequest) {
 
     console.log("Deposit approval transaction created:", circleApprovalResponse.data);
 
-    await setAgreementStatus(contractTransaction.id, "PENDING");
-
     return NextResponse.json(
       {
         success: true,
@@ -106,6 +116,12 @@ export async function POST(req: NextRequest) {
     );
   } catch (error) {
     console.error("Error during deposit approval:", error);
+
+    // An approval moves no funds, and one we did not record never leads to a deposit.
+    if (claimedAgreementId) {
+      await setAgreementStatus(claimedAgreementId, "OPEN", ["PENDING"]);
+    }
+
     return NextResponse.json(
       {
         error: "Failed to initiate deposit approval",

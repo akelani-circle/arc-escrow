@@ -43,6 +43,7 @@ import {
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WALLET_REFRESH_EVENT } from "@/lib/wallet-refresh";
+import { watchTable } from "@/lib/watch-table";
 
 interface Transaction {
   id: string;
@@ -216,20 +217,19 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   };
 
   useEffect(() => {
-    const transactionSubscription = supabase
-      .channel("transactions")
-      .on(
-        "postgres_changes",
-        {
-          // Every change, not just UPDATE: inbound deposits arrive as INSERTs.
-          event: "*",
-          schema: "public",
-          table: "transactions",
-          filter: `profile_id=eq.${props.profile?.id}`,
-        },
-        () => updateTransactions()
-      )
-      .subscribe();
+    const profileId = props.profile?.id;
+    // Every change, not just UPDATE: inbound deposits arrive as INSERTs.
+    const stopWatching = profileId
+      ? watchTable<Transaction>(
+          supabase,
+          {
+            table: "transactions",
+            filter: { column: "profile_id", value: profileId },
+            compare: ["status", "circle_transaction_id"],
+          },
+          () => updateTransactions()
+        )
+      : undefined;
 
     // No-webhook fallback: re-sync from Circle when nothing wrote the row.
     const onRefresh = () => void updateTransactions();
@@ -238,7 +238,7 @@ export const Transactions: FunctionComponent<Props> = (props) => {
     updateTransactions();
 
     return () => {
-      supabase.removeChannel(transactionSubscription);
+      stopWatching?.();
       window.removeEventListener(WALLET_REFRESH_EVENT, onRefresh);
     };
   }, []);

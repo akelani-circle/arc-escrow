@@ -91,7 +91,7 @@ Automate escrow-backed freelance agreements with AI-powered work validation usin
 - **Add money** opens Circle's hosted onramp in a popup via Onramp Kit, scoped to USDC on Arc. The session is created server-side for the signed-in user's own wallet
 - Webhook signature verification ensures secure transaction notifications
 - Agent wallet automatically initialized via the `generate-wallet` script
-- Real-time UI updates powered by Supabase Realtime subscriptions
+- Real-time UI updates powered by Supabase Realtime subscriptions, with polling while Realtime is not connected
 
 > [!WARNING]
 > **The onramp defaults to sandbox, and leaving it that way is deliberate.**

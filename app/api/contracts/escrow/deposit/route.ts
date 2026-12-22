@@ -22,7 +22,12 @@ import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 import { circleContractSdk } from "@/lib/utils/smart-contract-platform-client";
 import { circleDeveloperSdk } from "@/lib/utils/developer-controlled-wallets-client";
 import { createAgreementService } from "@/app/services/agreement.service";
-import { authorizeAgreementAction, setAgreementStatus } from "@/lib/auth/agreement-access";
+import {
+  authorizeAgreementAction,
+  claimDepositApproval,
+  releaseDepositApproval,
+  type AgreementStatus,
+} from "@/lib/auth/agreement-access";
 import { convertUSDCToContractAmount, parseAmount } from "@/lib/utils/amount";
 
 interface DepositRequest {
@@ -30,6 +35,8 @@ interface DepositRequest {
 }
 
 export async function POST(req: NextRequest) {
+  let releaseClaim: (() => Promise<void>) | null = null;
+
   try {
     const supabase = await createSupabaseServerClient();
     const agreementService = createAgreementService(supabase);
@@ -39,6 +46,7 @@ export async function POST(req: NextRequest) {
     // The agreement is PENDING once the approval has been sent, OPEN before that.
     const access = await authorizeAgreementAction<{
       id: string;
+      status: AgreementStatus;
       circle_contract_id: string;
       terms: { amounts: { amount: string; for?: string }[] };
       beneficiary_wallet: { wallet_address: string };
@@ -76,9 +84,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Could not retrieve contract address" }, { status: 500 })
     }
 
+    const { data: approval, error: approvalError } = await supabase
+      .from("transactions")
+      .select("id")
+      .eq("escrow_agreement_id", contractTransaction.id)
+      .eq("profile_id", depositorWallet.profile_id)
+      .eq("transaction_type", "DEPOSIT_APPROVAL")
+      .eq("status", "COMPLETE")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (approvalError) {
+      throw new Error(`Could not read the deposit approval: ${approvalError.message}`);
+    }
+
+    if (!approval) {
+      return NextResponse.json({ error: "The deposit has not been approved yet" }, { status: 409 });
+    }
+
+    // Claim the approval before sending, atomically: a repeated event, two tabs or
+    // two simultaneous requests must not pay twice.
+    if (!(await claimDepositApproval(contractTransaction.id, approval.id))) {
+      return NextResponse.json(
+        { error: "The deposit for this approval has already been sent" },
+        { status: 409 }
+      );
+    }
+    releaseClaim = () =>
+      releaseDepositApproval(contractTransaction.id, approval.id, contractTransaction.status);
+
     const contractAmount = Number(convertUSDCToContractAmount(contractTransaction.transactions.amount));
 
     const circleDepositResponse = await circleDeveloperSdk.createContractExecutionTransaction({
+      // If Circle got this request but its answer was lost, a retry with the same key
+      // returns that transaction instead of paying again.
+      idempotencyKey: approval.id,
       walletId: depositorWallet.circle_wallet_id,
       contractAddress,
       abiFunctionSignature: "pay(address,uint256,address)",
@@ -95,6 +136,9 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // Sent. From here on, a failure must not let the same approval pay again.
+    releaseClaim = null;
+
     console.log("Funds deposit transaction created:", circleDepositResponse.data);
 
     const amount = parseAmount(contractTransaction.terms.amounts?.[0].amount);
@@ -108,8 +152,6 @@ export async function POST(req: NextRequest) {
       description: contractTransaction.terms.amounts?.[0]?.for || "Funds deposited by depositor",
     });
 
-    await setAgreementStatus(contractTransaction.id, "PENDING");
-
     return NextResponse.json(
       {
         success: true,
@@ -121,6 +163,8 @@ export async function POST(req: NextRequest) {
     );
   } catch (error) {
     console.error("Error during funds deposit initialization:", error);
+    await releaseClaim?.();
+
     return NextResponse.json(
       {
         error: "Failed to initiate funds deposit",

@@ -32,6 +32,7 @@ const CHAIN_METHODS = [
   "neq",
   "ilike",
   "in",
+  "or",
   "order",
   "limit",
 ] as const;
