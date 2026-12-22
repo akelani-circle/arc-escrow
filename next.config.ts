@@ -16,11 +16,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/** @type {import('next').NextConfig} */
-const nextConfig = {
+import type { NextConfig } from "next";
+import { SUPABASE_PROXY_PATH, isLoopback } from "./lib/supabase/browser-url";
+
+const nextConfig: NextConfig = {
   // Lets the Arc Studio preview use the dev server. Dev only: no effect on `next start`.
   allowedDevOrigins: ["*.preview.studio.arc.io"],
   serverExternalPackages: ["pdf-parse"],
+  // Lets a hosted preview reach a local Supabase (see lib/supabase/browser-url.ts).
+  async rewrites() {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    if (!URL.canParse(url) || !isLoopback(new URL(url).hostname)) return [];
+    return [
+      {
+        source: `${SUPABASE_PROXY_PATH}/:api(auth|rest|realtime|storage)/v1/:path*`,
+        destination: `${new URL(url).origin}/:api/v1/:path*`,
+      },
+    ];
+  },
 };
 
-module.exports = nextConfig;
+export default nextConfig;
