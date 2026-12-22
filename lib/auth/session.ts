@@ -38,6 +38,18 @@ export const unauthorized = () =>
 export const forbidden = (message = "You are not allowed to do this") =>
   NextResponse.json({ error: message }, { status: 403 });
 
+/**
+ * Stops other websites from signing a visitor in or out. Browsers set
+ * Sec-Fetch-Site themselves, so a page cannot forge it. Only this app's own pages
+ * may call: hosted previews of different people share a parent domain, so
+ * "same-site" is not enough. Returns a 403 response to return early with, or null
+ * when the request is allowed.
+ */
+export function rejectCrossSite(req: Request): NextResponse | null {
+  const site = req.headers.get("sec-fetch-site");
+  return site === null || site === "same-origin" ? null : forbidden();
+}
+
 export interface OwnWallet {
   id: string;
   profile_id: string;

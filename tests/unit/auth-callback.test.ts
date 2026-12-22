@@ -47,7 +47,13 @@ beforeEach(() => {
 describe("GET /auth/callback", () => {
   it("sends the user to the requested path on this site", async () => {
     expect(location(await call("code=abc&next=/dashboard/reset-password"))).toBe(
-      "https://app.example.com/dashboard/reset-password"
+      "/dashboard/reset-password"
+    );
+  });
+
+  it("keeps the query and the hash", async () => {
+    expect(location(await call(`code=abc&next=${encodeURIComponent("/dashboard?tab=1#top")}`))).toBe(
+      "/dashboard?tab=1#top"
     );
   });
 
@@ -55,12 +61,15 @@ describe("GET /auth/callback", () => {
     ["a protocol-relative URL", "//evil.example"],
     ["an absolute URL", "https://evil.example"],
     ["a backslash trick", "/\\evil.example"],
+    ["a tab trick", "/\t/evil.example"],
+    ["a newline trick", "/\n/evil.example"],
+    ["a dot trick", "/.//evil.example"],
     ["a path not starting with a slash", "evil.example"],
     ["nothing", ""],
   ])("does not redirect off-site for %s", async (_name, next) => {
     const res = await call(`code=abc&next=${encodeURIComponent(next)}`);
-    expect(new URL(location(res)!).origin).toBe("https://app.example.com");
-    expect(new URL(location(res)!).pathname).toBe("/");
+    // Relative, so it stays on the public host when a proxy rewrites the Host header.
+    expect(location(res)).toBe("/");
   });
 
   it("syncs the profile email with the secret key, since users cannot write it", async () => {
@@ -73,7 +82,7 @@ describe("GET /auth/callback", () => {
 
   it("goes to the error page when the code is invalid", async () => {
     user.auth.exchangeCodeForSession.mockResolvedValue({ data: {}, error: { message: "bad" } });
-    expect(location(await call("code=bad"))).toBe("https://app.example.com/auth/auth-error");
-    expect(location(await call(""))).toBe("https://app.example.com/auth/auth-error");
+    expect(location(await call("code=bad"))).toBe("/auth/auth-error");
+    expect(location(await call(""))).toBe("/auth/auth-error");
   });
 });

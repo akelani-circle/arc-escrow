@@ -16,7 +16,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { signUpAction } from "@/app/actions";
+import { AuthForm } from "@/components/auth-form";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,7 @@ import Link from "next/link";
 export default function Signup() {
   return (
     <div className="flex flex-col gap-6">
-      <form className="flex-1 flex flex-col min-w-64">
+      <AuthForm endpoint="/api/auth/sign-up" className="flex-1 flex flex-col min-w-64">
         <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-amber-600">
           Create an account
         </h1>
@@ -89,13 +89,12 @@ export default function Signup() {
 
           <SubmitButton
             className="w-full"
-            formAction={signUpAction}
             pendingText="Creating account..."
           >
             Sign up
           </SubmitButton>
         </div>
-      </form>
+      </AuthForm>
     </div>
   );
 }
