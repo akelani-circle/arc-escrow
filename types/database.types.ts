@@ -38,7 +38,7 @@ export interface Transaction {
   id: string;
   wallet_id: string;
   profile_id: string;
-  circle_transaction_id: string;
+  circle_transaction_id: string | null;
   transaction_type: string;
   amount: number;
   currency: string;

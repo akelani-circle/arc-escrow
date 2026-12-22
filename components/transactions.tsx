@@ -48,7 +48,9 @@ interface Transaction {
   id: string;
   status: string;
   created_at: string;
-  circle_transaction_id: string;
+  // Null until Circle has the transaction: an agreement's DEPLOY_CONTRACT row
+  // gets its id only when the smart contract is deployed.
+  circle_transaction_id: string | null;
   transaction_type: string;
   amount: string;
 }
@@ -269,12 +271,19 @@ export const Transactions: FunctionComponent<Props> = (props) => {
         <TableBody>
           {paginatedData.map((transaction) => (
             <TableRow
-              onClick={() =>
-                router.push(
-                  `/dashboard/transaction/${transaction.circle_transaction_id}`
-                )
+              // The details page reads the transaction from Circle, so rows
+              // without a Circle id have nothing to open.
+              onClick={
+                transaction.circle_transaction_id
+                  ? () =>
+                      router.push(
+                        `/dashboard/transaction/${transaction.circle_transaction_id}`
+                      )
+                  : undefined
               }
-              className="cursor-pointer"
+              className={
+                transaction.circle_transaction_id ? "cursor-pointer" : undefined
+              }
               key={transaction.id}
             >
               <TableCell>{transaction.created_at}</TableCell>
