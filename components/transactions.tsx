@@ -152,19 +152,17 @@ async function syncTransactions(
     .eq("wallet_id", walletId)
     .order("created_at", { ascending: false });
 
-  const uniqueTransactions =
-    allTransactions?.reduce((acc, current) => {
-      const existingTransaction = acc.find(
-        (item: { circle_transaction_id: string }) =>
-          item.circle_transaction_id === current.circle_transaction_id
-      );
-      if (!existingTransaction) {
-        acc.push(current);
-      }
-      return acc;
-    }, []) || [];
-
-  return uniqueTransactions;
+  // One row per Circle transaction. Rows without a Circle id (agreements not
+  // deployed yet) are separate transactions, so keep every one of them.
+  const seenCircleIds = new Set<string>();
+  return ((allTransactions ?? []) as Transaction[]).filter(
+    ({ circle_transaction_id }) => {
+      if (!circle_transaction_id) return true;
+      if (seenCircleIds.has(circle_transaction_id)) return false;
+      seenCircleIds.add(circle_transaction_id);
+      return true;
+    }
+  );
 }
 
 
