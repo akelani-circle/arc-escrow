@@ -25,6 +25,8 @@ import { getStatusColor } from "@/lib/utils/escrow";
 import { CreateSmartContractButton } from "@/components/deploy-smart-contract-button";
 import { toast } from "sonner";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { createAgreementService } from "@/app/services/agreement.service";
+import { requestWalletRefresh } from "@/lib/wallet-refresh";
 import Confetti from "react-confetti";
 import { AgreementDeleteDialog } from "./agreement-delete-dialog";
 import { ValidationFailedDialog } from "./validation-failed-dialog";
@@ -56,6 +58,7 @@ interface Amount {
 
 
 const supabase = createSupabaseBrowserClient();
+const agreementService = createAgreementService(supabase);
 
 export const EscrowAgreementItem: React.FC<EscrowAgreementCardProps> = ({
   agreement,
@@ -189,12 +192,15 @@ export const EscrowAgreementItem: React.FC<EscrowAgreementCardProps> = ({
   }
 
   const handleDeleteEscrow = async (id: string) => {
-    const { error } = await supabase
-      .from("escrow_agreements")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
+    try {
+      await agreementService.deleteAgreementAndTransaction(
+        id,
+        agreement.transaction_id
+      );
+      // The transactions list cannot hear this delete over Realtime (it filters
+      // by profile_id, which deletes do not carry), so ask it to re-sync.
+      requestWalletRefresh();
+    } catch (error) {
       console.error("Failed to delete escrow agreement:", error);
       toast.error("An error occurred while deleting the escrow agreement");
     }

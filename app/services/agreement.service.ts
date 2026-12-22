@@ -88,18 +88,41 @@ export const createAgreementService = (supabase: SupabaseClient) => ({
     }
   },
 
+  /**
+   * Deletes an agreement and its pending deploy transaction. The transaction is
+   * removed only while it is PENDING with no Circle id, so a transaction Circle
+   * knows about is never deleted.
+   */
   async deleteAgreementAndTransaction(
     agreementId: string,
     transactionId: string
   ): Promise<void> {
-    try {
-      await Promise.all([
-        supabase.from("escrow_agreements").delete().eq("id", agreementId),
-        supabase.from("transactions").delete().eq("id", transactionId),
-      ]);
-    } catch (error) {
-      const errorMessage = (error instanceof Error && error.message) || "Unknown error";
-      throw new Error(`Failed to delete agreement and transaction: ${errorMessage}`);
+    // The agreement first: it references the transaction.
+    const { data: deletedAgreements, error: agreementError } = await supabase
+      .from("escrow_agreements")
+      .delete()
+      .eq("id", agreementId)
+      .select("id");
+
+    if (agreementError) {
+      throw new Error(`Failed to delete agreement: ${agreementError.message}`);
+    }
+
+    // Row level security skips agreements the user may not delete, without an error.
+    if (!deletedAgreements?.length) {
+      throw new Error("Failed to delete agreement: not found or no longer deletable");
+    }
+
+    const { error: transactionError } = await supabase
+      .from("transactions")
+      .delete()
+      .eq("id", transactionId)
+      .eq("transaction_type", "DEPLOY_CONTRACT")
+      .eq("status", "PENDING")
+      .is("circle_transaction_id", null);
+
+    if (transactionError) {
+      throw new Error(`Failed to delete transaction: ${transactionError.message}`);
     }
   },
 });
