@@ -200,6 +200,70 @@ describe("deleting agreements", () => {
   });
 });
 
+describe("deleting an agreement with its pending transaction", () => {
+  const exists = async (table: string, id: string) =>
+    ((await service.from(table).select("id").eq("id", id)).data ?? []).length === 1;
+  const deleteWithTransaction = (person: Person, agreementId: string) =>
+    person.client.rpc("delete_agreement_and_transaction", { p_agreement_id: agreementId });
+
+  it("removes the agreement and its pending deploy transaction together", async () => {
+    const agreement = await createAgreement(alice, bob);
+    const { error } = await deleteWithTransaction(alice, agreement.id);
+    expect(error).toBeNull();
+    expect(await exists("escrow_agreements", agreement.id)).toBe(false);
+    expect(await exists("transactions", agreement.transaction_id)).toBe(false);
+  });
+
+  it.each([
+    ["has a Circle id", { circle_transaction_id: randomUUID() }],
+    ["is no longer PENDING", { status: "COMPLETE" }],
+    ["is not the deploy transaction", { transaction_type: "DEPOSIT_PAYMENT" }],
+  ])("keeps the transaction when it %s", async (_label, change) => {
+    const agreement = await createAgreement(alice, bob);
+    await service.from("transactions").update(change).eq("id", agreement.transaction_id);
+    const { error } = await deleteWithTransaction(alice, agreement.id);
+    expect(error).toBeNull();
+    expect(await exists("escrow_agreements", agreement.id)).toBe(false);
+    expect(await exists("transactions", agreement.transaction_id)).toBe(true);
+  });
+
+  it("rolls the agreement delete back when the transaction delete fails", async () => {
+    const agreement = await createAgreement(alice, bob);
+    // A second agreement on the same transaction makes deleting it break a foreign key.
+    const other = await createAgreement(alice, bob, { transaction_id: agreement.transaction_id });
+    const { error } = await deleteWithTransaction(alice, agreement.id);
+    expect(error?.code).toBe("23503");
+    expect(await exists("escrow_agreements", agreement.id)).toBe(true);
+    expect(await exists("escrow_agreements", other.id)).toBe(true);
+    expect(await exists("transactions", agreement.transaction_id)).toBe(true);
+  });
+
+  it("does not let the beneficiary or a stranger delete it", async () => {
+    const agreement = await createAgreement(alice, bob);
+    for (const person of [bob, carol]) {
+      const { error } = await deleteWithTransaction(person, agreement.id);
+      expect(error?.code).toBe(PERMISSION_DENIED);
+    }
+    expect(await exists("escrow_agreements", agreement.id)).toBe(true);
+    expect(await exists("transactions", agreement.transaction_id)).toBe(true);
+  });
+
+  it("does not delete an agreement with funds locked in a contract", async () => {
+    const agreement = await createAgreement(alice, bob, { status: "LOCKED", circle_contract_id: randomUUID() });
+    const { error } = await deleteWithTransaction(alice, agreement.id);
+    expect(error?.code).toBe(PERMISSION_DENIED);
+    expect(await exists("escrow_agreements", agreement.id)).toBe(true);
+    expect(await exists("transactions", agreement.transaction_id)).toBe(true);
+  });
+
+  it("cannot be called signed out", async () => {
+    const agreement = await createAgreement(alice, bob);
+    const { error } = await anonymous().rpc("delete_agreement_and_transaction", { p_agreement_id: agreement.id });
+    expect(error?.code).toBe(PERMISSION_DENIED);
+    expect(await exists("escrow_agreements", agreement.id)).toBe(true);
+  });
+});
+
 describe("agreement visibility", () => {
   it("shows an agreement to its two parties only", async () => {
     const agreement = await createAgreement(alice, bob);

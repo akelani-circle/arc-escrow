@@ -193,10 +193,7 @@ export const EscrowAgreementItem: React.FC<EscrowAgreementCardProps> = ({
 
   const handleDeleteEscrow = async (id: string) => {
     try {
-      await agreementService.deleteAgreementAndTransaction(
-        id,
-        agreement.transaction_id
-      );
+      await agreementService.deleteAgreementAndTransaction(id);
       // The transactions list cannot hear this delete over Realtime (it filters
       // by profile_id, which deletes do not carry), so ask it to re-sync.
       requestWalletRefresh();
