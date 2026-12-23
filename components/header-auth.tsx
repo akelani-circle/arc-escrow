@@ -19,7 +19,7 @@
 import Link from "next/link";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { signOutAction } from "@/app/actions";
+import { AuthForm } from "@/components/auth-form";
 import { hasEnvVars } from "@/lib/supabase/check-env-vars";
 import { createSupabaseServerComponentClient } from "@/lib/supabase/server-client";
 
@@ -78,11 +78,11 @@ export default async function AuthButton() {
       <Button variant={"ghost"}>
         <Link href="/dashboard">Dashboard</Link>
       </Button>
-      <form action={signOutAction}>
+      <AuthForm endpoint="/api/auth/sign-out">
         <Button type="submit" variant={"outline"}>
           Sign out
         </Button>
-      </form>
+      </AuthForm>
     </div>
   ) : (
     <div className="flex gap-2">

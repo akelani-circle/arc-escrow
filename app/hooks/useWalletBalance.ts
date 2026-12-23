@@ -18,11 +18,12 @@
 
 "use client";
 
-import type { RealtimePostgresUpdatePayload } from "@supabase/supabase-js";
-import { useEffect, useId, useRef, useState, useCallback } from "react";
+import type { Wallet } from "@/types/database.types";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import { toast } from "sonner";
 import { WALLET_REFRESH_EVENT } from "@/lib/wallet-refresh";
+import { watchTable } from "@/lib/watch-table";
 
 // Circle credits a moment after the onramp settles, so re-read a few times until the figure moves.
 const REFRESH_ATTEMPTS = 6;
@@ -39,9 +40,6 @@ const supabase = createSupabaseBrowserClient()
 export function useWalletBalance(walletId: string): UseWalletBalanceResult {
   const [balance, setBalance] = useState(0);
   const [loading, setLoading] = useState(true);
-
-  // Unique channel name per hook copy: a shared name reuses an already subscribed channel and throws.
-  const channelId = useId();
 
   // Mirrors balance so the retry loop can compare without re-subscribing.
   const balanceRef = useRef(balance);
@@ -93,9 +91,9 @@ export function useWalletBalance(walletId: string): UseWalletBalanceResult {
     }
   }, [walletId]);
 
-  const updateWalletBalance = useCallback((payload: RealtimePostgresUpdatePayload<Record<string, string>>, currentBalance: number) => {
+  const updateWalletBalance = useCallback((wallet: Wallet, currentBalance: number) => {
     // Numeric compare: the column is text, so "20.00" and "20" are the same balance.
-    const nextBalance = Number(payload.new.balance);
+    const nextBalance = Number(wallet.balance);
 
     if (Number.isNaN(nextBalance) || nextBalance === currentBalance) return;
 
@@ -135,25 +133,23 @@ export function useWalletBalance(walletId: string): UseWalletBalanceResult {
     };
   }, [fetchBalance]);
 
-  useEffect(() => {
-    const walletSubscription = supabase
-      .channel(`wallet:${channelId}`)
-      .on(
-        "postgres_changes",
+  useEffect(
+    () =>
+      watchTable<Wallet>(
+        supabase,
         {
-          event: "UPDATE",
-          schema: "public",
           table: "wallets",
-          filter: `circle_wallet_id=eq.${walletId}`,
+          filter: { column: "circle_wallet_id", value: walletId },
+          compare: ["balance"],
         },
-        payload => updateWalletBalance(payload, balanceRef.current)
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(walletSubscription);
-    };
-  }, [channelId, walletId, updateWalletBalance]);
+        (changes) => {
+          for (const change of changes) {
+            if (change.type === "UPDATE") updateWalletBalance(change.row, balanceRef.current);
+          }
+        }
+      ),
+    [walletId, updateWalletBalance]
+  );
 
   return {
     balance,

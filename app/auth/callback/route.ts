@@ -30,24 +30,51 @@ function safeNextPath(next: string | null): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
     return "/";
   }
-  return next;
+  // Browsers drop tabs and newlines and resolve dots, so check what they would open.
+  const { origin, pathname, search, hash } = new URL(next, "http://localhost");
+  if (origin !== "http://localhost" || pathname.startsWith("//")) return "/";
+  return pathname + search + hash;
 }
 
+/** Relative, so it stays on the public host when a proxy rewrites the Host header. */
+function redirectTo(path: string) {
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
+
+function redirectWithError(path: string, message: string) {
+  const response = redirectTo(path);
+  response.cookies.set(FLASH_COOKIE, createFlashMessage("error", message), flashCookieOptions);
+  return response;
+}
+
+/**
+ * Next.js answers HEAD by running GET, which would use up a single-use link. Email
+ * scanners send HEAD to check links before the user opens them.
+ */
+export function HEAD() {
+  return new Response(null);
+}
+
+/**
+ * Where links and logins from Supabase Auth come back to: with a `code` from Google and
+ * from Supabase's own emails, or a `token_hash` from supabase/templates/recovery.html.
+ */
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
 
   const code = searchParams.get("code");
+  const tokenHash = searchParams.get("token_hash");
 
-  // Redirect within the origin that received the request. The old base URL came from
-  // NEXT_PUBLIC_VERCEL_URL, which Vercel sets without a protocol ("app.vercel.app").
   const nextUrl = safeNextPath(searchParams.get("next"));
 
-  if (code) {
+  if (code || tokenHash) {
     const supabase = await createSupabaseServerClient();
 
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = tokenHash
+      ? await supabase.auth.verifyOtp({ type: "recovery", token_hash: tokenHash })
+      : await supabase.auth.exchangeCodeForSession(code!);
 
-    if (!error) {
+    if (!error && data.user) {
       // `email` is not writable by users (it identifies them in the recipient picker),
       // so sync it from the verified auth user with the secret key.
       const { data: user, error: userIdError } = await createSupabaseAdminClient()
@@ -72,7 +99,7 @@ export async function GET(request: Request) {
         .single();
 
       if (walletAlreadyExists) {
-        return NextResponse.redirect(new URL(nextUrl, origin));
+        return redirectTo(nextUrl);
       }
 
       try {
@@ -81,14 +108,19 @@ export async function GET(request: Request) {
         // Sign out so the next sign-in comes back here and tries again
         await supabase.auth.signOut();
         const message = walletError instanceof Error ? walletError.message : "Could not create your wallet";
-        const response = NextResponse.redirect(new URL("/sign-in", origin));
-        response.cookies.set(FLASH_COOKIE, createFlashMessage("error", message), flashCookieOptions);
-        return response;
+        return redirectWithError("/sign-in", message);
       }
 
-      return NextResponse.redirect(new URL(nextUrl, origin));
+      return redirectTo(nextUrl);
+    }
+
+    if (tokenHash) {
+      return redirectWithError(
+        "/forgot-password",
+        "This reset link is invalid or has expired. Please request a new one."
+      );
     }
   }
 
-  return NextResponse.redirect(new URL("/auth/auth-error", origin));
+  return redirectTo("/auth/auth-error");
 }

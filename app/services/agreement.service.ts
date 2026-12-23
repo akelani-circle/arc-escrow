@@ -88,18 +88,18 @@ export const createAgreementService = (supabase: SupabaseClient) => ({
     }
   },
 
-  async deleteAgreementAndTransaction(
-    agreementId: string,
-    transactionId: string
-  ): Promise<void> {
-    try {
-      await Promise.all([
-        supabase.from("escrow_agreements").delete().eq("id", agreementId),
-        supabase.from("transactions").delete().eq("id", transactionId),
-      ]);
-    } catch (error) {
-      const errorMessage = (error instanceof Error && error.message) || "Unknown error";
-      throw new Error(`Failed to delete agreement and transaction: ${errorMessage}`);
+  /**
+   * Deletes an agreement and its pending deploy transaction, all or nothing (see
+   * the delete_agreement_and_transaction migration). The transaction is removed only
+   * while it is a PENDING DEPLOY_CONTRACT with no Circle id.
+   */
+  async deleteAgreementAndTransaction(agreementId: string): Promise<void> {
+    const { error } = await supabase.rpc("delete_agreement_and_transaction", {
+      p_agreement_id: agreementId,
+    });
+
+    if (error) {
+      throw new Error(`Failed to delete agreement: ${error.message}`);
     }
   },
 });

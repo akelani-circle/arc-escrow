@@ -2,6 +2,10 @@
 
 Automate escrow-backed freelance agreements with AI-powered work validation using USDC on Arc testnet. This sample application uses Next.js, Supabase, Circle Developer Controlled Wallets, and OpenAI to demonstrate an end-to-end escrow workflow — from contract creation and deposit, through AI-validated deliverable submission, to fund release or refund.
 
+<a href="https://studio.arc.io/app?prompt=Clone%20the%20GitHub%20repo%20https%3A%2F%2Fgithub.com%2Fcirclefin%2Farc-escrow%20and%20help%20me%20run%20it%20locally%2C%20then%20walk%20me%20through%20how%20it%20works.">
+  <img src="public/try-it-on-arc-studio.png" alt="Try it on Arc Studio" width="183" height="38">
+</a>
+
 <img width="830" height="467" alt="Escrow agreement dashboard" src="public/screenshot.png" />
 
 ## Table of Contents
@@ -17,7 +21,6 @@ Automate escrow-backed freelance agreements with AI-powered work validation usin
 ## Prerequisites
 
 - **Node.js v22+** — Install via [nvm](https://github.com/nvm-sh/nvm)
-- **Registry token** — `@crcl-main/onramp-kit` comes from Circle's private registry (see `.npmrc`). Export the token variable named there before `npm install`, or it fails with `E401`
 - **Docker Desktop** — Runs Supabase locally. [Install Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - **[ngrok](https://ngrok.com/)** — For local webhook testing
 - Circle Developer Controlled Wallets **[API key](https://console.circle.com/signin)** and **[Entity Secret](https://developers.circle.com/wallets/dev-controlled/register-entity-secret)**
@@ -88,7 +91,7 @@ Automate escrow-backed freelance agreements with AI-powered work validation usin
 - **Add money** opens Circle's hosted onramp in a popup via Onramp Kit, scoped to USDC on Arc. The session is created server-side for the signed-in user's own wallet
 - Webhook signature verification ensures secure transaction notifications
 - Agent wallet automatically initialized via the `generate-wallet` script
-- Real-time UI updates powered by Supabase Realtime subscriptions
+- Real-time UI updates powered by Supabase Realtime subscriptions, with polling while Realtime is not connected
 
 > [!WARNING]
 > **The onramp defaults to sandbox, and leaving it that way is deliberate.**

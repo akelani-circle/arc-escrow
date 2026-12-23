@@ -17,15 +17,15 @@
  */
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 import { FLASH_COOKIE, createFlashMessage, flashCookieOptions } from "@/lib/flash-message";
 
-// Redirects and shows the message there as a toast. Server actions only.
+// Tells AuthForm where to go next, and shows the message there as a toast. Route handlers only.
 export async function encodedRedirect(
   type: "error" | "success",
   path: string,
   message: string
-): Promise<never> {
+): Promise<NextResponse> {
   (await cookies()).set(FLASH_COOKIE, createFlashMessage(type, message), flashCookieOptions);
-  return redirect(path);
+  return NextResponse.json({ redirectTo: path }, { status: type === "error" ? 400 : 200 });
 }

@@ -38,11 +38,12 @@ export interface Transaction {
   id: string;
   wallet_id: string;
   profile_id: string;
-  circle_transaction_id: string;
+  circle_transaction_id: string | null;
   transaction_type: string;
   amount: number;
   currency: string;
   status: string;
+  escrow_agreement_id: string | null;
   description: string;
   created_at: string;
 }
@@ -53,6 +54,7 @@ export interface EscrowAgreement {
   depositor_wallet_id: string;
   transaction_id: string;
   circle_contract_id: string;
+  deposit_approval_id: string | null;
   status: string;
   terms: {
     amounts: Array<{

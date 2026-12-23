@@ -40,7 +40,6 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 
 const ITEMS_PER_PAGE = 5;
 
@@ -50,6 +49,8 @@ interface EscrowAgreementsTableProps {
   error?: string | null;
   profileId: string;
   userId: string;
+  /** The agreement created most recently while the page was open. */
+  createdAgreementId?: string;
   refresh: () => void;
 }
 
@@ -72,10 +73,8 @@ const tabs: TabData[] = [
   },
 ];
 
-const supabase = createSupabaseBrowserClient();
-
 export const EscrowAgreementsTable = (props: EscrowAgreementsTableProps) => {
-  const { agreements, loading, error, refresh } = props;
+  const { agreements, loading, error, createdAgreementId, refresh } = props;
   const [activeTab, setActiveTab] = useState("inProgress");
   const [selectedAgreementId, setSelectedAgreementId] =
     useState<string | null>(null);
@@ -108,25 +107,8 @@ export const EscrowAgreementsTable = (props: EscrowAgreementsTableProps) => {
   };
 
   useEffect(() => {
-    const agreementsSubscription = supabase
-      .channel("agreements")
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "escrow_agreements"
-        },
-        async payload => {
-          setSelectedAgreementId(payload.new.id)
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(agreementsSubscription)
-    }
-  }, []);
+    if (createdAgreementId) setSelectedAgreementId(createdAgreementId);
+  }, [createdAgreementId]);
 
   useEffect(() => {
     const shouldOpenCreatedAgreement = agreements.length !== 1 || selectedAgreementId !== null || hasOpenedAgreement;

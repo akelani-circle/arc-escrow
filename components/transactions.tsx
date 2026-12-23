@@ -43,12 +43,15 @@ import {
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WALLET_REFRESH_EVENT } from "@/lib/wallet-refresh";
+import { watchTable } from "@/lib/watch-table";
 
 interface Transaction {
   id: string;
   status: string;
   created_at: string;
-  circle_transaction_id: string;
+  // Null until Circle has the transaction: an agreement's DEPLOY_CONTRACT row
+  // gets its id only when the smart contract is deployed.
+  circle_transaction_id: string | null;
   transaction_type: string;
   amount: string;
 }
@@ -150,19 +153,17 @@ async function syncTransactions(
     .eq("wallet_id", walletId)
     .order("created_at", { ascending: false });
 
-  const uniqueTransactions =
-    allTransactions?.reduce((acc, current) => {
-      const existingTransaction = acc.find(
-        (item: { circle_transaction_id: string }) =>
-          item.circle_transaction_id === current.circle_transaction_id
-      );
-      if (!existingTransaction) {
-        acc.push(current);
-      }
-      return acc;
-    }, []) || [];
-
-  return uniqueTransactions;
+  // One row per Circle transaction. Rows without a Circle id (agreements not
+  // deployed yet) are separate transactions, so keep every one of them.
+  const seenCircleIds = new Set<string>();
+  return ((allTransactions ?? []) as Transaction[]).filter(
+    ({ circle_transaction_id }) => {
+      if (!circle_transaction_id) return true;
+      if (seenCircleIds.has(circle_transaction_id)) return false;
+      seenCircleIds.add(circle_transaction_id);
+      return true;
+    }
+  );
 }
 
 
@@ -216,20 +217,19 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   };
 
   useEffect(() => {
-    const transactionSubscription = supabase
-      .channel("transactions")
-      .on(
-        "postgres_changes",
-        {
-          // Every change, not just UPDATE: inbound deposits arrive as INSERTs.
-          event: "*",
-          schema: "public",
-          table: "transactions",
-          filter: `profile_id=eq.${props.profile?.id}`,
-        },
-        () => updateTransactions()
-      )
-      .subscribe();
+    const profileId = props.profile?.id;
+    // Every change, not just UPDATE: inbound deposits arrive as INSERTs.
+    const stopWatching = profileId
+      ? watchTable<Transaction>(
+          supabase,
+          {
+            table: "transactions",
+            filter: { column: "profile_id", value: profileId },
+            compare: ["status", "circle_transaction_id"],
+          },
+          () => updateTransactions()
+        )
+      : undefined;
 
     // No-webhook fallback: re-sync from Circle when nothing wrote the row.
     const onRefresh = () => void updateTransactions();
@@ -238,7 +238,7 @@ export const Transactions: FunctionComponent<Props> = (props) => {
     updateTransactions();
 
     return () => {
-      supabase.removeChannel(transactionSubscription);
+      stopWatching?.();
       window.removeEventListener(WALLET_REFRESH_EVENT, onRefresh);
     };
   }, []);
@@ -269,12 +269,19 @@ export const Transactions: FunctionComponent<Props> = (props) => {
         <TableBody>
           {paginatedData.map((transaction) => (
             <TableRow
-              onClick={() =>
-                router.push(
-                  `/dashboard/transaction/${transaction.circle_transaction_id}`
-                )
+              // The details page reads the transaction from Circle, so rows
+              // without a Circle id have nothing to open.
+              onClick={
+                transaction.circle_transaction_id
+                  ? () =>
+                      router.push(
+                        `/dashboard/transaction/${transaction.circle_transaction_id}`
+                      )
+                  : undefined
               }
-              className="cursor-pointer"
+              className={
+                transaction.circle_transaction_id ? "cursor-pointer" : undefined
+              }
               key={transaction.id}
             >
               <TableCell>{transaction.created_at}</TableCell>

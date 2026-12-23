@@ -153,3 +153,39 @@ export async function setAgreementStatus(
   }
   return (data?.length ?? 0) > 0;
 }
+
+/**
+ * Claims a completed deposit approval, so that at most one deposit is ever sent for
+ * it. One UPDATE of one row: of any number of simultaneous requests, only one gets
+ * true. Call it BEFORE asking Circle to send the deposit.
+ */
+export async function claimDepositApproval(
+  agreementId: string,
+  approvalId: string
+): Promise<boolean> {
+  const { data, error } = await createSupabaseAdminClient()
+    .from("escrow_agreements")
+    .update({ status: "PENDING", deposit_approval_id: approvalId })
+    .eq("id", agreementId)
+    .in("status", ["OPEN", "PENDING"])
+    .or(`deposit_approval_id.is.null,deposit_approval_id.neq.${approvalId}`)
+    .select("id");
+
+  if (error) throw new Error(`Could not claim the deposit approval: ${error.message}`);
+  return data.length > 0;
+}
+
+/** Undoes claimDepositApproval when Circle did not accept the deposit. */
+export async function releaseDepositApproval(
+  agreementId: string,
+  approvalId: string,
+  status: AgreementStatus
+): Promise<void> {
+  const { error } = await createSupabaseAdminClient()
+    .from("escrow_agreements")
+    .update({ status, deposit_approval_id: null })
+    .eq("id", agreementId)
+    .eq("deposit_approval_id", approvalId);
+
+  if (error) console.error(`Could not release the deposit approval ${approvalId}:`, error);
+}

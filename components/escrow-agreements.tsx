@@ -18,9 +18,10 @@
 
 "use client";
 
-import type { PostgrestError, RealtimePostgresUpdatePayload } from "@supabase/supabase-js";
+import type { PostgrestError } from "@supabase/supabase-js";
+import type { EscrowAgreement, Transaction } from "@/types/database.types";
 import type { EscrowListProps, EscrowAgreementWithDetails } from "@/types/escrow";
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -29,12 +30,14 @@ import { toast } from "sonner";
 import { useEscrowAgreements } from "@/app/hooks/useEscrowAgreements";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import EscrowAgreementsTable from "@/components/agreements-table";
+import { watchTable } from "@/lib/watch-table";
 
 
 const supabase = createSupabaseBrowserClient();
 
 export const EscrowAgreements = (props: EscrowListProps) => {
   const { agreements, loading, error, refresh } = useEscrowAgreements(props);
+  const [createdAgreementId, setCreatedAgreementId] = useState<string>();
 
   const depositFunds = async (agreement: EscrowAgreementWithDetails) => {
     try {
@@ -47,6 +50,12 @@ export const EscrowAgreements = (props: EscrowListProps) => {
           "Content-Type": "application/json"
         }
       });
+
+      // Another tab already sent this deposit, or it has even completed since.
+      if (response.status === 409) {
+        refresh();
+        return;
+      }
 
       const parsedResponse = await response.json();
 
@@ -65,7 +74,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     }
   }
 
-  const updateAgreementRefundStatus = useCallback(async (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+  const updateAgreementRefundStatus = useCallback(async (transaction: Transaction) => {
     const { data: agreementUser, error: agreementUserError } = await supabase
       .from("profiles")
       .select("id")
@@ -81,11 +90,11 @@ export const EscrowAgreements = (props: EscrowListProps) => {
       return;
     }
 
-    const isRefundAuthor = agreementUser.id === payload.new.profile_id;
+    const isRefundAuthor = agreementUser.id === transaction.profile_id;
 
     if (!isRefundAuthor) return;
 
-    const refundStatus = payload.new.status;
+    const refundStatus = transaction.status;
 
     console.log("Deposit refund status update:", refundStatus);
     toast.info(`Deposit refund status update: ${refundStatus}`);
@@ -96,7 +105,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     }
   }, [supabase, refresh]);
 
-  const updateAgreementReleaseStatus = useCallback(async (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+  const updateAgreementReleaseStatus = useCallback(async (transaction: Transaction) => {
     const { data: agreementUser, error: agreementUserError } = await supabase
       .from("profiles")
       .select("id")
@@ -112,11 +121,11 @@ export const EscrowAgreements = (props: EscrowListProps) => {
       return;
     }
 
-    const isBeneficiary = agreementUser.id === payload.new.profile_id;
+    const isBeneficiary = agreementUser.id === transaction.profile_id;
 
     if (!isBeneficiary) return;
 
-    const fundsReleaseStatus = payload.new.status;
+    const fundsReleaseStatus = transaction.status;
 
     console.log("Funds release status update:", fundsReleaseStatus);
     toast.info(`Funds release status update: ${fundsReleaseStatus}`);
@@ -129,7 +138,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     if (fundsReleaseStatus !== "COMPLETE") return;
   }, [supabase, refresh]);
 
-  const updateAgreementDepositApprovalStatus = useCallback(async (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+  const updateAgreementDepositApprovalStatus = useCallback(async (transaction: Transaction) => {
     const { data: agreementUser, error: agreementUserError } = await supabase
       .from("profiles")
       .select("id")
@@ -145,11 +154,11 @@ export const EscrowAgreements = (props: EscrowListProps) => {
       return;
     }
 
-    const isDepositAuthor = agreementUser.id === payload.new.profile_id;
+    const isDepositAuthor = agreementUser.id === transaction.profile_id;
 
     if (!isDepositAuthor) return;
 
-    const fundsDepositStatus = payload.new.status;
+    const fundsDepositStatus = transaction.status;
 
     console.log("Funds deposit approval status update:", fundsDepositStatus);
     toast.info(`Funds deposit approval status update: ${fundsDepositStatus}`);
@@ -164,7 +173,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     const { data: agreement, error: agreementError } = await supabase
       .from("escrow_agreements")
       .select()
-      .eq("id", payload.new.escrow_agreement_id)
+      .eq("id", transaction.escrow_agreement_id)
       .single() as { data: EscrowAgreementWithDetails, error: PostgrestError | null };
 
     if (agreementError) {
@@ -179,7 +188,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     await depositFunds(agreement);
   }, [supabase]);
 
-  const updateAgreementDepositStatus = useCallback(async (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+  const updateAgreementDepositStatus = useCallback(async (transaction: Transaction) => {
     const { data: agreementUser, error: agreementUserError } = await supabase
       .from("profiles")
       .select("id")
@@ -195,11 +204,11 @@ export const EscrowAgreements = (props: EscrowListProps) => {
       return;
     }
 
-    const isDepositAuthor = agreementUser.id === payload.new.profile_id;
+    const isDepositAuthor = agreementUser.id === transaction.profile_id;
 
     if (!isDepositAuthor) return;
 
-    const fundsDepositStatus = payload.new.status;
+    const fundsDepositStatus = transaction.status;
 
     console.log("Funds deposit status update:", fundsDepositStatus);
     toast.info(`Funds deposit status update: ${fundsDepositStatus}`);
@@ -214,7 +223,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     refresh();
   }, [supabase, refresh]);
 
-  const updateAgreementsDeploymentStatus = useCallback(async (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+  const updateAgreementsDeploymentStatus = useCallback(async (updatedAgreement: EscrowAgreement) => {
     const { data: agreementUsers, error: agreementUsersError } = await supabase
       .from("escrow_agreements")
       .select(`
@@ -237,7 +246,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
           )
         )
       `)
-      .eq("id", payload.old.id)
+      .eq("id", updatedAgreement.id)
       .single() as { data: EscrowAgreementWithDetails, error: PostgrestError | null };
 
     if (agreementUsersError) {
@@ -254,7 +263,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
 
     if (!isUserInvolvedInAgreement) return;
 
-    const smartContractDeploymentStatus = payload.new.status;
+    const smartContractDeploymentStatus = updatedAgreement.status;
 
     if (smartContractDeploymentStatus === "INITIATED") return;
 
@@ -268,112 +277,61 @@ export const EscrowAgreements = (props: EscrowListProps) => {
     refresh();
   }, [supabase, refresh]);
 
-  useEffect(() => {
-    const agreementDeploymentSubscription = supabase
-      .channel("agreement_deployment_transactions")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "escrow_agreements"
-        },
-        updateAgreementsDeploymentStatus
-      )
-      .subscribe();
+  useEffect(
+    () =>
+      watchTable<Transaction>(
+        supabase,
+        { table: "transactions", compare: ["status"] },
+        (changes) => {
+          for (const change of changes) {
+            if (change.type === "DELETE") continue;
+            // Every transaction starts out PENDING. A new one with another status has
+            // already been updated since, which happens between two polls.
+            if (change.type === "INSERT" && change.row.status === "PENDING") continue;
 
-    const agreementApprovalSubscription = supabase
-      .channel("agreement_approval_transactions")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "transactions",
-          filter: "transaction_type=eq.DEPOSIT_APPROVAL"
-        },
-        updateAgreementDepositApprovalStatus
-      )
-      .subscribe();
+            switch (change.row.transaction_type) {
+              case "DEPOSIT_APPROVAL":
+                updateAgreementDepositApprovalStatus(change.row);
+                break;
+              case "DEPOSIT_PAYMENT":
+                updateAgreementDepositStatus(change.row);
+                break;
+              case "RELEASE_PAYMENT":
+                updateAgreementReleaseStatus(change.row);
+                break;
+              case "DEPOSIT_REFUND":
+                updateAgreementRefundStatus(change.row);
+                break;
+            }
+          }
+        }
+      ),
+    [
+      updateAgreementDepositApprovalStatus,
+      updateAgreementDepositStatus,
+      updateAgreementReleaseStatus,
+      updateAgreementRefundStatus,
+    ]
+  );
 
-    const agreementDepositSubscription = supabase
-      .channel("agreement_deposit_transactions")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "transactions",
-          filter: "transaction_type=eq.DEPOSIT_PAYMENT"
-        },
-        updateAgreementDepositStatus
-      )
-      .subscribe();
-
-    const agreementReleaseSubscription = supabase
-      .channel("agreement_release_transactions")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "transactions",
-          filter: "transaction_type=eq.RELEASE_PAYMENT"
-        },
-        updateAgreementReleaseStatus
-      )
-      .subscribe();
-
-    const agreementRefundSubscription = supabase
-      .channel("agreement_refund_transactions")
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "transactions",
-          filter: "transaction_type=eq.DEPOSIT_REFUND"
-        },
-        updateAgreementRefundStatus
-      )
-      .subscribe();
-
-    const escrowAgreementsSubscription = supabase
-      .channel("refresh_agreement_changes")
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "escrow_agreements"
-        },
-        () => refresh()
-      )
-      .subscribe();
-
-    const escrowAgreementsDeletionSubscription = supabase
-      .channel("refresh_agreement_deletions")
-      .on(
-        "postgres_changes",
-        {
-          event: "DELETE",
-          schema: "public",
-          table: "escrow_agreements"
-        },
-        () => refresh()
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(agreementDeploymentSubscription);
-      supabase.removeChannel(agreementApprovalSubscription);
-      supabase.removeChannel(agreementDepositSubscription);
-      supabase.removeChannel(agreementReleaseSubscription);
-      supabase.removeChannel(agreementRefundSubscription);
-      supabase.removeChannel(escrowAgreementsSubscription);
-      supabase.removeChannel(escrowAgreementsDeletionSubscription);
-    }
-  }, [supabase, updateAgreementsDeploymentStatus, updateAgreementRefundStatus, refresh]);
+  useEffect(
+    () =>
+      watchTable<EscrowAgreement>(
+        supabase,
+        { table: "escrow_agreements", compare: ["status", "circle_contract_id"] },
+        (changes) => {
+          for (const change of changes) {
+            if (change.type === "UPDATE") {
+              updateAgreementsDeploymentStatus(change.row);
+              continue;
+            }
+            if (change.type === "INSERT") setCreatedAgreementId(change.row.id);
+            refresh();
+          }
+        }
+      ),
+    [updateAgreementsDeploymentStatus, refresh]
+  );
 
   if (error) {
     return (
@@ -424,6 +382,7 @@ export const EscrowAgreements = (props: EscrowListProps) => {
               agreements={agreements}
               profileId={props.profileId}
               userId={props.userId}
+              createdAgreementId={createdAgreementId}
               refresh={refresh}
             />
           </div>
